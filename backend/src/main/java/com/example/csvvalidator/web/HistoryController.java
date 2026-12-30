@@ -3,6 +3,7 @@ package com.example.csvvalidator.web;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Locale;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,8 +44,11 @@ public class HistoryController {
 
     /**
      * 上传 CSV 并校验。成功返回 201 + 历史详情；失败返回 4xx + {"message": "..."}，且不会生成历史记录。
+     *
+     * <p>consumes 限定为 multipart/form-data：非 multipart 请求（如 application/json）会直接得到
+     * 405/415 级别的客户端错误（415 不支持的请求内容类型），而不是模糊的“没有文件”。</p>
      */
-    @PostMapping("/uploads")
+    @PostMapping(value = "/uploads", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<HistoryDetail> upload(@RequestParam(value = "file", required = false) MultipartFile file)
             throws IOException {
         // 没有带 file 字段（或 multipart 里没有文件）时，给出与前端一致的友好提示
@@ -52,7 +56,14 @@ public class HistoryController {
             log.warn("上传请求缺少文件字段 file");
             throw new ValidationException("请选择要上传的 CSV 文件");
         }
-        // 先把文件读进内存（上限 10MB 由 multipart 配置兜底），再交给业务层校验
+        // 仅接受 .csv 扩展名（忽略大小写）：页面 accept 只能约束选择框，拖拽上传与直接调接口绕过了前端限制，需要后端兜底
+        if (!isCsvFilename(file.getOriginalFilename())) {
+            String displayName = file.getOriginalFilename() == null || file.getOriginalFilename().trim().isEmpty()
+                    ? "未命名文件" : file.getOriginalFilename().trim();
+            log.warn("上传被拒绝：文件类型不支持，filename={}，contentType={}", file.getOriginalFilename(), file.getContentType());
+            throw new ValidationException("仅支持上传 .csv 文件，当前文件为「" + displayName + "」，请将文件另存为 .csv 后重试");
+        }
+        // 先把文件读进内存（文件本身 10MB 上限由 multipart 配置兜底），再交给业务层校验
         byte[] content = file.getBytes();
         log.info("收到上传请求：filename={}，contentType={}，大小={} 字节",
                 file.getOriginalFilename(), file.getContentType(), content.length);
@@ -113,5 +124,21 @@ public class HistoryController {
         headers.setContentLength(body.length);
         log.info("下载响应已生成：历史 id={}，filename={}，{} 字节", id, filename, body.length);
         return new ResponseEntity<byte[]>(body, headers, HttpStatus.OK);
+    }
+
+    /**
+     * 判断上传文件名是否为 .csv（忽略大小写）。
+     * 取最后一段文件名后比较扩展名，文件名不足 5 个字符（如 “.csv”）或为 null 时一律拒绝。
+     */
+    private static boolean isCsvFilename(String filename) {
+        if (filename == null) {
+            return false;
+        }
+        String name = filename.trim();
+        int slash = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
+        if (slash >= 0) {
+            name = name.substring(slash + 1);
+        }
+        return name.length() > 4 && name.toLowerCase(Locale.ROOT).endsWith(".csv");
     }
 }

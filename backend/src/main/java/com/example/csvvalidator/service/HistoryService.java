@@ -145,7 +145,7 @@ public class HistoryService {
                 }, id);
         if (list.isEmpty()) {
             log.warn("查询历史详情失败：记录不存在，id={}", id);
-            throw new NotFoundException("未找到该历史记录（id=" + id + "），可能已被删除");
+            throw new NotFoundException("未找到该历史记录（id=" + id + "），记录不存在或已被清理");
         }
         HistoryDetail detail = list.get(0);
 

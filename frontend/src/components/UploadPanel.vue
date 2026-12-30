@@ -57,7 +57,7 @@ function onDrop(event) {
   <section class="card upload-card">
     <div class="card-head">
       <h2>上传名单</h2>
-      <span class="hint">支持 .csv 文件，UTF-8 编码（可带 BOM），单个文件不超过 10MB</span>
+      <span class="hint">仅支持 .csv 文件（按扩展名识别），UTF-8 编码（可带 BOM），单个文件不超过 10MB</span>
     </div>
 
     <div

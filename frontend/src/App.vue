@@ -10,6 +10,9 @@ import HistoryPanel from './components/HistoryPanel.vue'
 const detail = ref(null)
 // 当前结果来自“点击历史记录”还是“刚刚上传”，仅用于结果区的来源标记
 const viewingHistory = ref(false)
+// 本次上传失败、但页面上仍保留着上一次成功的结果时为 true：
+// 结果区会标注“上一次成功结果”，避免用户把旧结果当成刚上传（失败）文件的结果
+const staleResult = ref(false)
 // 是否正在上传/校验中：为 true 时上传区显示加载态并禁止重复提交
 const uploading = ref(false)
 // 上传或打开历史失败时的用户可读提示（显示在上传区下方）
@@ -37,7 +40,8 @@ async function refreshHistory() {
 
 /**
  * 上传并校验：POST /api/uploads → 成功后展示返回的详情，并刷新历史列表。
- * 失败（后端返回 400：空文件、缺列、解析失败、编码错误等）时不改动当前结果，只在页面顶部给出原因。
+ * 失败（后端返回 400：非 .csv 文件、空文件、缺列、解析失败、编码错误等）时不改动当前结果，
+ * 只在页面顶部给出原因；若之前已有成功结果，则把该结果标记为“上一次成功结果”而不重置筛选条件。
  */
 async function handleUpload(file) {
   if (!file || uploading.value) {
@@ -45,14 +49,17 @@ async function handleUpload(file) {
   }
   errorMessage.value = ''
   uploading.value = true
-  filter.value = 'all'
   try {
     const data = await uploadCsv(file)
     detail.value = data
     viewingHistory.value = false
+    staleResult.value = false
+    filter.value = 'all'
     await refreshHistory()
   } catch (e) {
     errorMessage.value = e.message || '上传失败，请稍后重试'
+    // 旧结果仍然展示，但要明确标注它不是本次失败文件的结果
+    staleResult.value = detail.value !== null
   } finally {
     uploading.value = false
   }
@@ -68,6 +75,7 @@ async function openHistory(item) {
   try {
     detail.value = await fetchDetail(item.id)
     viewingHistory.value = true
+    staleResult.value = false
   } catch (e) {
     // 记录可能已被清理：给出提示并刷新列表，保持列表与后端一致
     errorMessage.value = e.message || '打开历史记录失败'
@@ -107,6 +115,7 @@ onMounted(refreshHistory)
           v-if="detail"
           :detail="detail"
           :viewing-history="viewingHistory"
+          :stale="staleResult"
           :filter="filter"
           @update:filter="filter = $event"
         />

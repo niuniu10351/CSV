@@ -92,8 +92,9 @@ public class RosterValidator {
         }
         int skippedBlankRows = parsed.size() - rows.size();
         if (rows.isEmpty()) {
-            log.warn("校验失败：文件没有有效内容行（解析出 {} 行，全部为空行）", parsed.size());
-            throw new ValidationException("文件内容为空，请上传包含表头和数据的 CSV 文件");
+            // 文件非空但没有任何有效行（全为空白/空行）→ 按“缺少有效表头”提示，与零字节空文件区分开
+            log.warn("校验失败：文件中没有有效表头行（解析出 {} 行，全部为空行或仅含空白）", parsed.size());
+            throw new ValidationException("文件中缺少有效表头：未找到表头行，请检查文件内容后重新上传");
         }
 
         // ---------- 4. 表头：去除首尾空白后区分大小写匹配；列顺序不限，重复列名取第一列 ----------
@@ -199,6 +200,14 @@ public class RosterValidator {
             // 文件只包含 BOM，没有任何实际内容
             log.warn("校验失败：文件仅包含 BOM，没有实际内容");
             throw new ValidationException("文件内容为空，请上传包含表头和数据的 CSV 文件");
+        }
+        // 二进制探测：文本文件不会包含 NUL（0x00）字节，图片/压缩包/UTF-16 等二进制内容会出现，
+        // 先给出“不是文本”的格式提示，避免把二进制文件误报成 UTF-8 编码问题
+        for (int i = offset; i < rawBytes.length; i++) {
+            if (rawBytes[i] == 0) {
+                log.warn("校验失败：文件包含 NUL 字节，疑似二进制文件（共 {} 字节，位置 {})", rawBytes.length, i);
+                throw new ValidationException("文件内容不是有效的文本（疑似图片或其他二进制文件），请上传 UTF-8 编码的 CSV 文件");
+            }
         }
         CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()
                 .onMalformedInput(CodingErrorAction.REPORT)

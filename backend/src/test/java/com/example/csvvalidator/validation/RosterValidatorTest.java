@@ -253,6 +253,41 @@ class RosterValidatorTest {
         assertEquals("研发,一组", r.getDepartment());
     }
 
+    /** D-05：引号字段前后多出的空格/制表符应被容忍，不再导致整份文件解析失败 */
+    @Test
+    void quotedFieldsWithSurroundingSpacesAreAccepted() {
+        String csv = "name,email,department\n"
+                + " \"孙七,实习\",sunqi@example.com,研发\n"
+                + "\"张三\" ,zhangsan@example.com, 研发 \n"
+                + "\t\"李四\"\t,lisi@example.com,测试\n";
+        ValidationResult result = validator.validate(csv);
+        assertEquals(3, result.getTotal());
+        assertEquals(3, result.getValidCount());
+        assertEquals("孙七,实习", result.getRecords().get(0).getName());
+        assertEquals("张三", result.getRecords().get(1).getName());
+        assertEquals("研发", result.getRecords().get(1).getDepartment());
+        assertEquals("李四", result.getRecords().get(2).getName());
+    }
+
+    /** D-07：含分隔符的全空白行（如 “ , ”）属于数据行，参与校验并占用记录序号 */
+    @Test
+    void rowWithOnlySeparatorsAndSpacesIsStillValidated() {
+        String csv = "name,email,department\n"
+                + "甲,a1@example.com,研发\n"
+                + " , \n"
+                + "乙,a2@example.com,测试\n";
+        ValidationResult result = validator.validate(csv);
+        assertEquals(3, result.getTotal());
+        assertEquals(2, result.getValidCount());
+        assertEquals(1, result.getInvalidCount());
+        ValidationRecord second = result.getRecords().get(1);
+        assertEquals(2, second.getRowNo());
+        assertFalse(second.isValid());
+        assertEquals(Arrays.asList("姓名不能为空", "邮箱不能为空"), second.getErrors());
+        assertEquals(3, result.getRecords().get(2).getRowNo());
+        assertTrue(result.getRecords().get(2).isValid());
+    }
+
     @Test
     void missingFieldsInAShortRowAreTreatedAsEmpty() {
         ValidationResult result = validator.validate("name,email,department\n张三\n");
@@ -300,16 +335,28 @@ class RosterValidatorTest {
 
     @Test
     void emptyAndWhitespaceOnlyFilesAreRejected() {
+        // 零字节文件 ⇒ 文件内容为空
         ValidationException empty = assertThrows(ValidationException.class, () -> validator.validate(new byte[0]));
         assertTrue(empty.getMessage().contains("文件内容为空"));
 
+        // 仅有空白字符（有内容但没有表头行）⇒ 提示缺少有效表头，与空文件区分
         ValidationException blank = assertThrows(ValidationException.class,
                 () -> validator.validate("  \n \r\n".getBytes(StandardCharsets.UTF_8)));
-        assertTrue(blank.getMessage().contains("文件内容为空"));
+        assertTrue(blank.getMessage().contains("缺少有效表头"), blank.getMessage());
 
         ValidationException bomOnly = assertThrows(ValidationException.class,
                 () -> validator.validate(new byte[] {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF}));
         assertTrue(bomOnly.getMessage().contains("文件内容为空"));
+    }
+
+    /** D-01：图片等二进制内容（含 NUL 字节）给出“不是有效文本”的格式提示，而不是编码错误 */
+    @Test
+    void binaryContentIsRejectedAsNonText() {
+        byte[] pngLike = new byte[] {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D};
+        ValidationException e = assertThrows(ValidationException.class, () -> validator.validate(pngLike));
+        assertTrue(e.getMessage().contains("不是有效的文本"), e.getMessage());
+        assertTrue(e.getMessage().contains("CSV"));
+        // GBK 等纯文本非 UTF-8 文件不含 NUL，仍按编码错误提示（见 nonUtf8FileIsRejected）
     }
 
     @Test

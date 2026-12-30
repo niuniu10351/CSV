@@ -321,6 +321,13 @@ button {
   color: var(--amber);
 }
 
+/* 上传失败后保留的旧结果：与“历史记录”区分开，用更醒目的琥珀色 */
+.badge-stale {
+  background: #ffe9c2;
+  color: var(--amber);
+  border: 1px dashed #e0b264;
+}
+
 .result-meta {
   display: flex;
   flex-direction: column;
@@ -338,6 +345,17 @@ button {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 上传失败但仍在展示上一次成功结果时的提示条 */
+.stale-notice {
+  margin-top: 12px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: #fff8e8;
+  border: 1px solid #f0d7a2;
+  color: var(--amber);
+  font-size: 13px;
 }
 
 .stats {

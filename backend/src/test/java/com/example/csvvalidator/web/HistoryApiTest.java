@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -206,6 +207,60 @@ class HistoryApiTest {
                 filename + " 的错误提示应包含「" + expectedMessagePart + "」，实际为: " + body.get("message").asText());
     }
 
+    /** D-01：非 .csv 扩展名的文件一律拒绝（内容合法也不行），且不写入历史 */
+    @Test
+    void nonCsvFileIsRejectedAndCreatesNoHistory() throws Exception {
+        byte[] validCsv = "name,email,department\n张三,zhangsan@example.com,研发\n".getBytes(StandardCharsets.UTF_8);
+        assertUploadFails("名单.txt", validCsv, "仅支持上传 .csv 文件");
+
+        byte[] pngLike = new byte[] {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D};
+        assertUploadFails("photo.png", pngLike, "仅支持上传 .csv 文件");
+
+        assertEquals(0, historyList().size(), "被拒绝的非 CSV 文件不应生成历史记录");
+    }
+
+    /** D-01：扩展名大小写不敏感，.CSV 可以正常上传 */
+    @Test
+    void csvExtensionIsCaseInsensitive() throws Exception {
+        JsonNode upper = uploadOk("名单.CSV", TestSamples.bytes("sample.csv"));
+        assertEquals("名单.CSV", upper.get("filename").asText());
+        assertEquals(6, upper.get("total").asInt());
+        assertEquals(3, upper.get("validCount").asInt());
+
+        JsonNode mixed = uploadOk("Sample.Csv", TestSamples.bytes("sample.csv"));
+        assertEquals(6, mixed.get("total").asInt());
+    }
+
+    /** D-01：扩展名是 .csv 但内容是二进制（图片）时，提示“不是有效的文本”而不是编码错误 */
+    @Test
+    void binaryContentWithCsvExtensionIsRejectedAsNonText() throws Exception {
+        byte[] pngLike = new byte[] {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D};
+        assertUploadFails("fake.csv", pngLike, "不是有效的文本");
+        assertEquals(0, historyList().size());
+    }
+
+    /** D-05：引号前后多出空格的数据行可以正常校验（不再整份文件失败） */
+    @Test
+    void quotedValuesWithSurroundingSpacesAreAcceptedThroughApi() throws Exception {
+        String csv = "name,email,department\n \"孙七,实习\" ,sunqi@example.com,研发\n\"张三\" ,zhangsan@example.com,测试\n";
+        JsonNode body = uploadOk("spaced-quotes.csv", csv.getBytes(StandardCharsets.UTF_8));
+        assertEquals(2, body.get("total").asInt());
+        assertEquals(2, body.get("validCount").asInt());
+        assertEquals("孙七,实习", body.get("records").get(0).get("name").asText());
+        assertEquals("张三", body.get("records").get(1).get("name").asText());
+    }
+
+    /** D-04：对只支持 GET 的接口发 POST 应返回 405 且错误体为 {"message": ...}，而不是 500 */
+    @Test
+    void unsupportedMethodReturns405WithUnifiedBody() throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/history")).andReturn();
+        assertEquals(405, result.getResponse().getStatus());
+        JsonNode body = json(result);
+        assertNotNull(body.get("message"));
+        assertTrue(body.get("message").asText().contains("不支持的请求方法"), body.get("message").asText());
+        assertTrue(body.get("message").asText().contains("GET"), body.get("message").asText());
+    }
+
     @Test
     void uploadWithoutFilePartReturns400() throws Exception {
         MvcResult result = mockMvc.perform(multipart("/api/uploads")).andReturn();
@@ -218,6 +273,7 @@ class HistoryApiTest {
         MvcResult notFound = mockMvc.perform(get("/api/history/999999")).andReturn();
         assertEquals(404, notFound.getResponse().getStatus());
         assertTrue(json(notFound).get("message").asText().contains("未找到"));
+        assertTrue(json(notFound).get("message").asText().contains("记录不存在或已被清理"));
 
         MvcResult badDownload = mockMvc.perform(get("/api/history/999999/download/other")).andReturn();
         assertEquals(400, badDownload.getResponse().getStatus());

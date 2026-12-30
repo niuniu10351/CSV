@@ -7,6 +7,8 @@ const props = defineProps({
   detail: { type: Object, required: true },
   // 当前详情是否来自历史记录（仅影响来源徽标文案）
   viewingHistory: { type: Boolean, default: false },
+  // 本次上传失败、保留的是上一次成功结果时为 true：徽标改为“上一次成功结果”并显示提示条
+  stale: { type: Boolean, default: false },
   // 当前筛选条件，由父组件持有以便切换数据时重置
   filter: { type: String, default: 'all' }
 })
@@ -47,21 +49,37 @@ const emptyText = computed(() => {
   }
   return '文件中没有数据记录（仅包含表头）'
 })
-</script>
+
+// 来源徽标：失败后保留旧结果 > 历史记录 > 本次上传（三者互斥，stale 优先级最高，避免把旧结果误认为本次上传）
+const badgeClass = computed(() => {
+  if (props.stale) {
+    return 'badge-stale'
+  }
+  return props.viewingHistory ? 'badge-history' : 'badge-current'
+})
+
+const badgeText = computed(() => {
+  if (props.stale) {
+    return `上一次成功结果 #${props.detail.id}`
+  }
+  return props.viewingHistory ? `历史记录 #${props.detail.id}` : `本次上传 #${props.detail.id}`
+})</script>
 
 <template>
   <section class="card result-card" data-testid="result-panel">
     <div class="result-head">
       <div class="result-title">
         <h2>校验结果</h2>
-        <span class="source-badge" :class="viewingHistory ? 'badge-history' : 'badge-current'">
-          {{ viewingHistory ? `历史记录 #${detail.id}` : `本次上传 #${detail.id}` }}
-        </span>
+        <span class="source-badge" :class="badgeClass" data-testid="source-badge">{{ badgeText }}</span>
       </div>
       <div class="result-meta">
         <span class="file-name" :title="detail.filename">{{ detail.filename }}</span>
         <span class="muted">上传时间：{{ formatTime(detail.uploadedAt) }}</span>
       </div>
+    </div>
+
+    <div v-if="stale" class="stale-notice" role="status" data-testid="stale-notice">
+      本次上传失败，下面仍然是上一次成功上传的结果（#{{ detail.id }}），仅供参考；请修正文件后重新上传。
     </div>
 
     <div class="stats">

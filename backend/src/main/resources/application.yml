@@ -1,5 +1,6 @@
 server:
-  port: ${SERVER_PORT:8088}
+  # 默认端口与 README 保持一致（8080），可用环境变量 SERVER_PORT 或 --server.port 覆盖
+  port: ${SERVER_PORT:8080}
   servlet:
     encoding:
       charset: UTF-8
@@ -10,8 +11,11 @@ spring:
     time-zone: Asia/Shanghai
   servlet:
     multipart:
+      # 单个文件上限 10MB（恰好 10MB 允许上传）；
+      # 请求体上限放宽到 12MB，为 multipart 边界、part 头等开销留出余量，
+      # 否则恰好 10MB 的文件会因请求体略超限而被整体拒绝
       max-file-size: 10MB
-      max-request-size: 10MB
+      max-request-size: 12MB
   sql:
     init:
       mode: always
