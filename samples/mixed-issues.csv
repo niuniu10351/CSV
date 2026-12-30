@@ -1,0 +1,14 @@
+department,name,email
+
+研发,张三,zhangsan@example.com
+运营,李四,ZHANGSAN@example.com
+测试,,lisi@example.com
+测试,李四,lisi@example.com
+财务,王五,
+市场,赵六,not-an-email
+研发,钱七,qianqi@example.com
+,, 
+孙八,,sunba@example.com
+"客服,二组","周九"," zhoujiu@example.com "
+客服,吴十,zhoujiu@example.com
+客服,孙八,sunba@example.com
