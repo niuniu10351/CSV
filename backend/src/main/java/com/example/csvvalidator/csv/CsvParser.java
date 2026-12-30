@@ -3,8 +3,11 @@ package com.example.csvvalidator.csv;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 /**
- * 轻量 RFC 4180 风格 CSV 解析器。
+ * 轻量 RFC 4180 风格 CSV 解析器（纯函数式实现，不依赖任何第三方 CSV 库）。
  *
  * <ul>
  *   <li>字段以逗号分隔，记录以 LF / CRLF / CR 结束；</li>
@@ -12,27 +15,39 @@ import java.util.List;
  *   <li>空行会作为“单字段空行”返回，由调用方决定是否忽略；</li>
  *   <li>引号未闭合、非引号字段中出现引号、引号闭合后紧跟非法字符时抛出 {@link CsvParseException}。</li>
  * </ul>
+ *
+ * <p>实现是一个单指针状态机：每轮循环解析一个字段，然后根据当前字符是逗号、换行还是文件尾，
+ * 决定“继续解析同一记录的下一个字段”还是“结束当前记录”。解析失败时异常消息直接带行号，面向最终用户。</p>
  */
 public final class CsvParser {
+
+    private static final Logger log = LoggerFactory.getLogger(CsvParser.class);
 
     private CsvParser() {
     }
 
+    /**
+     * 把 CSV 文本解析为「记录 → 字段」的二维列表；返回的字段不做 trim，清理留给校验层。
+     *
+     * @param content 已解码的 CSV 文本（可包含 BOM 字符，由调用方处理）
+     * @throws CsvParseException 引号语法错误，消息中包含出错的行号
+     */
     public static List<List<String>> parse(String content) throws CsvParseException {
         List<List<String>> records = new ArrayList<>();
         if (content == null || content.isEmpty()) {
             return records;
         }
         final int length = content.length();
-        int i = 0;
-        int line = 1;
+        int i = 0;          // 当前扫描位置
+        int line = 1;       // 当前物理行号，仅用于错误提示
 
-        List<String> record = new ArrayList<>();
-        StringBuilder field = new StringBuilder();
+        List<String> record = new ArrayList<>();   // 正在组装的记录
+        StringBuilder field = new StringBuilder(); // 正在组装的字段
 
         while (true) {
-            // ---------- 解析一个字段 ----------
+            // ---------- 第 1 步：解析一个字段 ----------
             if (i < length && content.charAt(i) == '"') {
+                // 引号字段：内部逗号、换行都是普通字符；连续的 "" 表示一个转义的双引号
                 int startLine = line;
                 i++; // 跳过起始引号
                 boolean closed = false;
@@ -40,6 +55,7 @@ public final class CsvParser {
                     char c = content.charAt(i);
                     if (c == '"') {
                         if (i + 1 < length && content.charAt(i + 1) == '"') {
+                            // "" → 字面双引号
                             field.append('"');
                             i += 2;
                         } else {
@@ -48,6 +64,7 @@ public final class CsvParser {
                             break;
                         }
                     } else {
+                        // 引号内的换行是字段内容的一部分，但仍要累加行号以便后续报错定位
                         if (c == '\n') {
                             line++;
                         }
@@ -56,8 +73,10 @@ public final class CsvParser {
                     }
                 }
                 if (!closed) {
+                    // 一直扫到文件尾都没有遇到结束引号
                     throw new CsvParseException("CSV 解析失败：第 " + startLine + " 行的引号未闭合");
                 }
+                // 结束引号之后只允许出现逗号、换行或文件尾，否则视为语法错误
                 if (i < length) {
                     char next = content.charAt(i);
                     if (next != ',' && next != '\n' && next != '\r') {
@@ -65,6 +84,7 @@ public final class CsvParser {
                     }
                 }
             } else {
+                // 非引号字段：扫描到逗号/换行/文件尾为止；中间出现双引号属于非法输入
                 while (i < length) {
                     char c = content.charAt(i);
                     if (c == ',' || c == '\n' || c == '\r') {
@@ -78,16 +98,19 @@ public final class CsvParser {
                 }
             }
 
+            // 当前字段解析完毕，挂到当前记录上
             record.add(field.toString());
             field.setLength(0);
 
-            // ---------- 字段结束：判断分隔符 ----------
+            // ---------- 第 2 步：根据分隔符决定后续动作 ----------
             if (i >= length) {
+                // 文件尾：收尾最后一条记录
                 records.add(record);
                 break;
             }
             char delimiter = content.charAt(i);
             if (delimiter == ',') {
+                // 逗号：同一记录还有下一个字段，继续循环（空字段会被解析为空串）
                 i++;
                 if (i >= length) {
                     // 文件以逗号结尾：补一个空字段后结束
@@ -97,13 +120,13 @@ public final class CsvParser {
                 }
                 continue;
             }
-            // 换行：记录结束
+            // 换行：当前记录结束，开启新记录
             records.add(record);
             record = new ArrayList<>();
             if (delimiter == '\r' && i + 1 < length && content.charAt(i + 1) == '\n') {
-                i += 2;
+                i += 2; // CRLF 当作一个换行处理
             } else {
-                i += 1;
+                i += 1; // 单独的 CR 或 LF
             }
             line++;
             if (i >= length) {
@@ -111,6 +134,7 @@ public final class CsvParser {
                 break;
             }
         }
+        log.debug("CSV 解析完成：输入 {} 字符，得到 {} 条记录（含空行记录，由校验层过滤）", length, records.size());
         return records;
     }
 }

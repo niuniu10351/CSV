@@ -5,15 +5,24 @@ import UploadPanel from './components/UploadPanel.vue'
 import ResultPanel from './components/ResultPanel.vue'
 import HistoryPanel from './components/HistoryPanel.vue'
 
+// ---------------- 页面状态（全部来自后端返回，前端不保存任何校验结果副本） ----------------
+// 当前展示的校验结果：{ id, filename, uploadedAt, total, validCount, invalidCount, records[] }
 const detail = ref(null)
+// 当前结果来自“点击历史记录”还是“刚刚上传”，仅用于结果区的来源标记
 const viewingHistory = ref(false)
+// 是否正在上传/校验中：为 true 时上传区显示加载态并禁止重复提交
 const uploading = ref(false)
+// 上传或打开历史失败时的用户可读提示（显示在上传区下方）
 const errorMessage = ref('')
+// 历史记录列表（后端已按时间倒序返回）
 const history = ref([])
 const historyLoading = ref(false)
+// 历史列表加载失败时的提示（显示在右侧历史卡片内，不影响主区域）
 const historyError = ref('')
+// 结果表格的筛选条件：'all' | 'valid' | 'invalid'；每次上传/切换历史都重置为 all
 const filter = ref('all')
 
+/** 拉取历史列表；失败只影响历史面板，不覆盖主区域已有的结果 */
 async function refreshHistory() {
   historyLoading.value = true
   historyError.value = ''
@@ -26,6 +35,10 @@ async function refreshHistory() {
   }
 }
 
+/**
+ * 上传并校验：POST /api/uploads → 成功后展示返回的详情，并刷新历史列表。
+ * 失败（后端返回 400：空文件、缺列、解析失败、编码错误等）时不改动当前结果，只在页面顶部给出原因。
+ */
 async function handleUpload(file) {
   if (!file || uploading.value) {
     return
@@ -45,6 +58,7 @@ async function handleUpload(file) {
   }
 }
 
+/** 打开某条历史记录：GET /api/history/{id} → 用返回的详情覆盖当前结果，并标记来源为历史记录 */
 async function openHistory(item) {
   if (!item) {
     return
@@ -55,11 +69,13 @@ async function openHistory(item) {
     detail.value = await fetchDetail(item.id)
     viewingHistory.value = true
   } catch (e) {
+    // 记录可能已被清理：给出提示并刷新列表，保持列表与后端一致
     errorMessage.value = e.message || '打开历史记录失败'
     await refreshHistory()
   }
 }
 
+// 首屏加载历史记录（刷新页面后历史仍可查看）
 onMounted(refreshHistory)
 </script>
 

@@ -2,25 +2,31 @@
 import { ref } from 'vue'
 
 const props = defineProps({
+  // 父组件正在上传/校验时为 true：禁用选择与拖拽，并展示“正在校验数据”的加载态
   uploading: { type: Boolean, default: false }
 })
+// 本组件只负责拿到 File 对象，真正的上传与结果处理由父组件通过 upload 事件完成
 const emit = defineEmits(['upload'])
 
+// 隐藏的原生文件输入框，点击拖拽区时由 JS 触发它的 click
 const fileInput = ref(null)
+// 拖拽悬停高亮状态
 const dragging = ref(false)
 
+/** 点击拖拽区：打开系统文件选择框（上传中不响应） */
 function openPicker() {
   if (!props.uploading) {
     fileInput.value && fileInput.value.click()
   }
 }
 
+/** 文件选择框 change：取第一个文件交给父组件，并清空 value 以便再次选择同一个文件 */
 function onFileChange(event) {
   const file = event.target.files && event.target.files[0]
   if (file) {
     emit('upload', file)
   }
-  // 允许重复选择同一个文件
+  // 允许重复选择同一个文件（否则 input 的 value 不变时不会再触发 change）
   event.target.value = ''
 }
 
@@ -34,6 +40,7 @@ function onDragLeave() {
   dragging.value = false
 }
 
+/** 拖拽释放：取第一个文件交给父组件；是否合法（编码、表头等）完全交给后端判断 */
 function onDrop(event) {
   dragging.value = false
   if (props.uploading) {

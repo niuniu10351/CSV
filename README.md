@@ -91,6 +91,41 @@ validation_record(id, history_id, row_no, name, email, department, valid, errors
 
 历史只保存**解析后的明细**，不保存原始上传文件；下载结果由明细重新生成，因此重启后仍可下载。
 
+### 2.7 日志与关键节点
+
+- 日志使用 SLF4J + Logback（Spring Boot 默认），根级别 `INFO`，输出到控制台（IDE 控制台 / 终端）；需要落盘时启动命令追加 `--logging.file.name=./data/app.log` 即可。
+- 日志只记录文件名、大小、条数、历史 id 等元数据，**不输出姓名、邮箱**等个人数据。同一次上传的日志可以用线程名（Tomcat 工作线程）串成链路。
+- 关键节点一览：
+
+| 节点 | 级别 | 位置 | 典型日志 |
+| --- | --- | --- | --- |
+| 收到上传请求 | INFO | `HistoryController#upload` | `收到上传请求：filename=sample.csv，contentType=…，大小=220 字节` |
+| 开始 / 完成校验 | INFO | `RosterValidator` | `开始校验 CSV：文件大小 220 字节`；`校验完成：总记录 6 条，合格 3 条，不合格 3 条（忽略空行 0 行，文件 172 字符）` |
+| 校验失败原因 | WARN | `RosterValidator` | `校验失败：表头缺少必需列 [department]，实际表头 [name, email]`、`校验失败：文件不是有效的 UTF-8 编码…` |
+| 校验通过、写库 | INFO | `HistoryService#validateAndSave` | `校验通过，准备写入历史：…`；`历史记录已保存：id=1，文件名=sample.csv，明细=6 条，上传时间=…` |
+| 上传处理结果 | INFO | `HistoryController#upload` | `上传处理成功：历史 id=1，文件名=sample.csv，总记录=6，合格=3，不合格=3` |
+| 历史查询 | INFO / WARN | `HistoryController` / `HistoryService` | `查询历史列表：返回 6 条`；记录不存在时 `查询历史详情失败：记录不存在，id=999` |
+| 结果下载 | INFO | `HistoryController#download` / `HistoryService#export*` | `收到下载请求：历史 id=1，类型=valid` → `导出 valid.csv：历史 id=1，数据行 3 条（另含表头 1 行），101 字符` → `下载响应已生成：…，129 字节` |
+| 请求被拒绝 / 未预期异常 | WARN / ERROR | `GlobalExceptionHandler` | `请求被拒绝（400）：…`、`资源不存在（404）：…`；未预期异常打印完整堆栈 |
+| 调试细节 | DEBUG | `CsvParser` / `RosterValidator` / `HistoryService` / `DataSourceConfig` | 解析记录数、表头列映射、详情查询条数、SQLite 初始化参数等；默认不输出，可用 `--logging.level.com.example.csvvalidator=DEBUG` 打开 |
+
+一次成功上传 + 一次失败上传的真实日志（2026-12-30 实测，节选）：
+
+```text
+INFO ... HistoryController       : 收到上传请求：filename=sample.csv，contentType=application/octet-stream，大小=220 字节
+INFO ... HistoryService          : 处理上传：原始文件名=sample.csv，入库文件名=sample.csv，大小=220 字节
+INFO ... RosterValidator         : 开始校验 CSV：文件大小 220 字节
+INFO ... RosterValidator         : 校验完成：总记录 6 条，合格 3 条，不合格 3 条（忽略空行 0 行，文件 172 字符）
+INFO ... HistoryService          : 校验通过，准备写入历史：文件名=sample.csv，总记录=6，合格=3，不合格=3
+INFO ... HistoryService          : 历史记录已保存：id=1，文件名=sample.csv，明细=6 条，上传时间=2026-12-30T21:03:57.711+08:00
+INFO ... HistoryController       : 上传处理成功：历史 id=1，文件名=sample.csv，总记录=6，合格=3，不合格=3
+INFO ... HistoryController       : 收到上传请求：filename=missing-column.csv，contentType=application/octet-stream，大小=63 字节
+WARN ... RosterValidator         : 校验失败：表头缺少必需列 [department]，实际表头 [name, email]
+WARN ... GlobalExceptionHandler  : 请求被拒绝（400）：CSV 缺少必需列：department；表头必须包含 name、email、department 三列（区分大小写，列顺序不限）
+```
+
+> 日志编码沿用 JVM 平台默认（中文 Windows 上为 GBK），在 IDE 控制台和系统终端中显示正常；若重定向到文件，请用与平台一致的编码打开。
+
 ## 3. 目录结构
 
 ```

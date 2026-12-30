@@ -2,11 +2,15 @@
 import { downloadUrl, formatTime } from '../api.js'
 
 defineProps({
+  // 历史列表（后端按时间倒序返回）：{ id, filename, uploadedAt, total, validCount, invalidCount }
   items: { type: Array, default: () => [] },
+  // 当前正在查看的记录 id，用于高亮选中项
   activeId: { type: [Number, String], default: null },
   loading: { type: Boolean, default: false },
+  // 加载历史失败时的错误提示
   error: { type: String, default: '' }
 })
+// select：点击条目打开详情；refresh：重新拉取历史列表（均由 App.vue 处理）
 defineEmits(['select', 'refresh'])
 </script>
 

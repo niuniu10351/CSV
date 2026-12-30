@@ -3,14 +3,19 @@ import { computed } from 'vue'
 import { downloadUrl, formatTime } from '../api.js'
 
 const props = defineProps({
+  // 后端返回的历史详情（含统计与逐条明细），由 App.vue 传入
   detail: { type: Object, required: true },
+  // 当前详情是否来自历史记录（仅影响来源徽标文案）
   viewingHistory: { type: Boolean, default: false },
+  // 当前筛选条件，由父组件持有以便切换数据时重置
   filter: { type: String, default: 'all' }
 })
 const emit = defineEmits(['update:filter'])
 
+// 全部明细（后端已按记录序号升序返回）
 const records = computed(() => props.detail.records || [])
 
+// 筛选只是对本页已有明细做前端过滤，不会重新请求后端
 const filteredRecords = computed(() => {
   if (props.filter === 'valid') {
     return records.value.filter((r) => r.valid)
@@ -21,15 +26,18 @@ const filteredRecords = computed(() => {
   return records.value
 })
 
+// 三个筛选按钮的计数直接取后端统计（total = validCount + invalidCount）
 const filters = computed(() => [
   { key: 'all', label: '全部', count: props.detail.total },
   { key: 'valid', label: '合格', count: props.detail.validCount },
   { key: 'invalid', label: '不合格', count: props.detail.invalidCount }
 ])
 
+// 下载地址指向后端接口，由后端根据历史 id 现场生成 CSV（带 Content-Disposition 直接下载）
 const validUrl = computed(() => downloadUrl(props.detail.id, 'valid'))
 const invalidUrl = computed(() => downloadUrl(props.detail.id, 'invalid'))
 
+// 表格为空时的提示文案：区分“筛选后为空”与“文件本身只有表头”
 const emptyText = computed(() => {
   if (props.filter === 'valid') {
     return '没有合格的记录'
